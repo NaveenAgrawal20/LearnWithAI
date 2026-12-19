@@ -1,0 +1,30 @@
+# Restart LearnWithAI after editing this file.
+# "auto" discovers installed tools. true exposes a provider even before setup.
+# false disables its requests. Manual handoff and book excerpts are always available.
+default_provider = "extract"
+
+[paths]
+# These are optional. Relative paths here are relative to this TOML file.
+# data_dir = "./study-data"
+# books_dir = "C:/Users/your-name/Documents/books"
+# wiki_dir = "C:/Users/your-name/Documents/second-brain"
+
+[providers.codex]
+enabled = "auto"
+# executable = "C:/path/to/codex.exe"
+
+[providers.claude]
+enabled = "auto"
+transport = "auto"
+# Set native for regular Windows/Linux installs, or wsl to use a Linux install.
+# executable = "/home/user/.local/bin/claude"
+# wsl_distro = "Ubuntu-24.04"
+
+[providers.llama]
+enabled = "auto"
+# For an independently started server choose enabled = true and set its loopback port.
+# port = 8080
+# To launch a server from the app, set both paths or use Connections.
+# exe = "C:/llama/llama-server.exe"
+# gguf = "C:/models/example.gguf"
+# context = 4096

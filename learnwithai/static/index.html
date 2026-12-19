@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LearnWithAI · Study desk</title>
+    <link rel="stylesheet" href="/static/vendor/math.css" />
+    <link rel="stylesheet" href="/static/style.css" />
+    <script defer src="/static/vendor/render.js"></script>
+    <script defer src="/static/main.js"></script>
+    <script defer src="/static/workspace.js"></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 40 40" fill="none">
+          <rect width="40" height="40" rx="12" fill="#345ca7" />
+          <path
+            d="M7 13q7 0 12 5v13q-5-5-12-5zM33 13q-7 0-12 5v13q5-5 12-5z"
+            fill="#fff"
+          />
+          <path
+            d="M20 4l1.6 4.4L26 10l-4.4 1.6L20 16l-1.6-4.4L14 10l4.4-1.6z"
+            fill="#fcd887"
+          /></svg
+        >LearnWithAI
+      </div>
+      <button id="new" class="primary">＋ &nbsp; New topic</button>
+      <h4>Study topics</h4>
+      <nav id="topics"></nav>
+      <footer>
+        <button id="library">▤ &nbsp; Book library</button
+        ><button id="setup">⚙ &nbsp; Connections</button>
+        <small><i></i> Saved on this PC</small>
+      </footer>
+    </aside>
+    <main>
+      <header>
+        <h2 id="title">Study desk</h2>
+        <div class="row">
+          <button id="notes">Topic notes</button
+          ><button id="workspace">Study exports</button>
+        </div>
+      </header>
+      <section id="chat"></section>
+      <div id="compose">
+        <div class="row source-mode">
+          <label for="source-mode">Sources</label
+          ><select id="source-mode">
+            <option value="books">Books</option>
+            <option value="web">Web</option>
+            <option value="both">Books + Web</option>
+          </select>
+          <button id="web-research">Manage web sources</button>
+        </div>
+        <div class="row" id="book-row">
+          <select id="book" aria-label="Book"></select
+          ><button id="retrieval">Retrieval</button
+          ><button id="profiles">Profiles</button>
+        </div>
+        <textarea
+          id="question"
+          rows="3"
+          placeholder="Ask a question or explore a new idea…"
+          aria-label="Question"
+        ></textarea>
+        <div class="row">
+          <select id="provider" aria-label="Provider">
+            <option value="extract">Book excerpts</option>
+            <option value="llama">llama.cpp</option>
+            <option value="codex">Codex · ChatGPT</option>
+            <option value="claude">Claude Code · Pro</option>
+            <option value="claude_manual">Claude · manual</option>
+            <option value="manual">Manual handoff</option></select
+          ><button id="settings">Settings</button
+          ><button class="primary" id="review">Review brief &nbsp; ↗</button>
+        </div>
+        <small id="hint"></small>
+      </div>
+    </main>
+    <section id="rail">
+      <header>
+        <button id="sources">Sources</button
+        ><button id="artifacts">Artifacts</button>
+      </header>
+      <section id="panel"></section>
+    </section>
+    <template id="review-template">
+      <div class="review-grid">
+        <div class="review-left">
+          <small id="route"></small>
+          <small id="requested"></small>
+          <small id="legacy" hidden
+            >Earlier draft restored as text. Check it for embedded passages or
+            rebuild the context before adding sources.</small
+          >
+          <label id="context-label"
+            >Editable context
+            <textarea rows="9" id="brief"></textarea>
+          </label>
+          <div id="context-actions">
+            <button id="minimal">Question only</button>
+            <button id="rebuild">Rebuild brief</button>
+          </div>
+          <label id="response-label" hidden
+            >Paste response
+            <textarea rows="5" id="response"></textarea>
+          </label>
+          <small
+            >Checked passages are attached separately. Earlier discussion may
+            also contain quotes.</small
+          >
+        </div>
+        <div class="review-right">
+          <section id="review-web" hidden></section>
+          <h3 id="book-heading">Matching passages</h3>
+          <div class="limits" id="book-limits">
+            <label
+              >Top-K<input id="top-k" type="number" min="1" max="20" required
+            /></label>
+            <label
+              >Max characters each<input
+                id="length"
+                type="number"
+                min="100"
+                max="4000"
+                required
+            /></label>
+            <button id="apply-search">Apply</button>
+          </div>
+          <div class="choices" id="book-choices">
+            <small id="count" aria-live="polite"></small>
+            <button id="all">Select all</button>
+            <button id="none">Clear all</button>
+          </div>
+          <div id="matches"></div>
+        </div>
+      </div>
+      <div class="review-footer">
+        <small id="size"></small>
+        <button id="preview">Preview brief</button>
+        <button id="copy-brief">Copy brief</button>
+        <button id="submit-turn" class="primary"></button>
+      </div>
+    </template>
+    <dialog id="modal">
+      <header>
+        <h2 id="heading"></h2>
+        <button id="close" aria-label="Close">✕</button>
+      </header>
+      <section id="body"></section>
+    </dialog>
+    <div id="status" role="status" hidden>
+      <span id="msg"></span><button id="cancel">Cancel</button>
+    </div>
+  </body>
+</html>

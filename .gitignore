@@ -1,0 +1,24 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+*.sqlite*
+*.pdf
+*.gguf
+.env
+.ruff_cache/
+node_modules/
+
+# Build output and local workspace material
+build/
+dist/
+*.egg-info/
+.venv*/
+config.toml
+chunking_run.html
+ACCEPTANCE.md
+WORKFLOW-ACCEPTANCE.md
+*.partial
+# Isolated working data from local TOML examples
+study-data/
+*.swp

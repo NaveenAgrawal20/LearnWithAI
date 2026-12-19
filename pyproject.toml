@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "learnwithai"
+version = "0.1.0"
+description = "A local-first study desk for PDFs, research and reviewed AI conversations"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "beautifulsoup4>=4.12,<5",
+  "fastapi>=0.115,<1",
+  "httpx>=0.28,<1",
+  "markdown-it-py>=3,<5",
+  "pydantic>=2.7,<3",
+  "pymupdf>=1.26,<2",
+  "uvicorn>=0.34,<1",
+]
+
+[project.optional-dependencies]
+retrieval = [
+  "numpy>=1.26,<3",
+  "onnxruntime>=1.20,<2",
+  "tokenizers>=0.22,<0.23",
+]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+learnwithai = "learnwithai.__main__:main"
+
+[tool.setuptools]
+packages = ["learnwithai"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+learnwithai = [
+  "config.example.toml",
+  "static/*.html",
+  "static/*.css",
+  "static/*.js",
+  "static/vendor/*.css",
+  "static/vendor/*.js",
+  "static/vendor/*.txt",
+  "static/vendor/fonts/*.woff2",
+]

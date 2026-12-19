@@ -1,0 +1,2 @@
+# Preserve third-party bundle and license text exactly as generated.
+learnwithai/static/vendor/** -whitespace
