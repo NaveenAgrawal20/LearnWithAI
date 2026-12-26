@@ -918,6 +918,7 @@ $('settings').onclick = () => {
     modelValue = () => model.value.trim()
   }
   let controls
+  let history
   if (['codex', 'claude'].includes(provider)) {
     const label = node('label', 'Reasoning effort'),
       effort = node('select')
@@ -935,6 +936,15 @@ $('settings').onclick = () => {
       temperature: Number(temp.value),
       max_tokens: Number(max.value),
     })
+    history = field(
+      'Past answers sent with a question (characters each, 0 for none)',
+      localHistory(),
+      0,
+      'number',
+    )
+    history.min = 0
+    history.max = 12000
+    history.step = 100
   }
   body.append(
     button(
@@ -943,7 +953,9 @@ $('settings').onclick = () => {
         const settings = controls()
         const model = modelValue()
         if (model) settings.model = model
+        if (history && !history.reportValidity()) return
         options = await api('settings/validate', { provider, settings })
+        if (history) localStorage.llamaHistory = history.value || 300
         save()
         hints()
         modal.close()
@@ -1069,8 +1081,15 @@ async function copy(text) {
   }
 }
 // Long, formatted earlier answers lead a small local model to carry on writing
-// them instead of answering. It gets a short plain-text opening of each; larger
-// models get more, with the formatting kept.
+// them instead of answering, so it gets a short plain-text opening of each, of a
+// length set under Model settings. Larger models get the answers nearly whole;
+// the cap only keeps three of them inside the 60,000-character brief.
+const LARGE_HISTORY = 12000
+function localHistory() {
+  const saved = Number(localStorage.llamaHistory ?? 300)
+  return Number.isInteger(saved) && saved >= 0 ? Math.min(saved, 12000) : 300
+}
+
 function clip(text, max) {
   if (text.length <= max) return text
   const cut = text.slice(0, max)
@@ -1092,16 +1111,17 @@ function plain(text) {
 // An earlier try at the same question is left out, or the model treats it as
 // answered and repeats it.
 function makeContext(question, artifact = false, small = false) {
+  const limit = small ? localHistory() : LARGE_HISTORY
   const t = topic
   const asked = question.trim().toLowerCase()
   const history = t.history
     .filter((h) => h.question.trim().toLowerCase() !== asked)
-    .slice(-3)
+    .slice(limit ? -3 : Infinity)
     // A list reads as notes; "Q: A:" lines invite a small model to add more.
     .map((h) =>
       small
-        ? '- ' + h.question + ': ' + clip(plain(h.answer), 300)
-        : 'Asked: ' + h.question + '\nAnswered: ' + clip(h.answer, 1500),
+        ? '- ' + h.question + ': ' + clip(plain(h.answer), limit)
+        : 'Asked: ' + h.question + '\nAnswered: ' + clip(h.answer, limit),
     )
     .join(small ? '\n' : '\n\n')
   return [
@@ -1115,7 +1135,7 @@ function makeContext(question, artifact = false, small = false) {
     history &&
       (small
         ? 'Earlier discussion (background):\n'
-        : 'Earlier discussion, for background only. It is shortened and may contain mistakes, so do not repeat or continue it:\n') +
+        : 'Earlier discussion, for background only. It may contain mistakes, so do not repeat or continue it:\n') +
         history,
   ]
     .filter(Boolean)
@@ -1379,6 +1399,11 @@ async function review(creation = null) {
     delete briefDraft.brief
   }
   $('legacy').hidden = !briefDraft.legacy
+  const contextFor =
+    provider === 'llama' ? 'llama ' + localHistory() : 'large model'
+  if (briefDraft.contextFor !== contextFor && !briefDraft.legacy)
+    delete briefDraft.context
+  briefDraft.contextFor = contextFor
   const rebuiltContext = () =>
     makeContext(question, Boolean(creation), provider === 'llama')
   brief.value =
