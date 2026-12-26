@@ -6,70 +6,102 @@
     <title>LearnWithAI · Study desk</title>
     <link rel="stylesheet" href="/static/vendor/math.css" />
     <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/prefs.js"></script>
     <script defer src="/static/vendor/render.js"></script>
     <script defer src="/static/main.js"></script>
     <script defer src="/static/workspace.js"></script>
   </head>
   <body>
+    <header class="desk-header">
+      <button
+        id="toggle-topics"
+        class="icon"
+        type="button"
+        aria-controls="sidebar"
+        aria-expanded="false"
+        aria-label="Topics panel"
+        title="Topics panel"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+      <h1 id="title">Study desk</h1>
+      <div class="desk-actions">
+        <details class="menu" id="topic-tools">
+          <summary>More</summary>
+          <div class="menu-body" aria-label="More">
+            <button id="notes">Topic notes</button>
+            <button id="workspace">Study exports</button>
+            <div class="setting" role="group" aria-label="Text size">
+              <span>Text size</span>
+              <button id="text-smaller" type="button" aria-label="Smaller text">A−</button>
+              <output id="text-size"></output>
+              <button id="text-larger" type="button" aria-label="Larger text">A+</button>
+            </div>
+            <label class="setting"
+              >Font<select id="read-font">
+                <option value="serif">Book serif</option>
+                <option value="sans">Clean sans</option>
+              </select></label
+            >
+            <label class="setting"
+              >Page width<select id="page-width">
+                <option value="full">Full</option>
+                <option value="wide">Wide</option>
+                <option value="book">Book</option>
+              </select></label
+            >
+            <label class="setting"
+              >Dark mode<input id="dark-mode" type="checkbox"
+            /></label>
+          </div>
+        </details>
+        <button
+          id="toggle-rail"
+          class="icon"
+          type="button"
+          aria-controls="rail"
+          aria-expanded="false"
+          aria-label="References panel"
+          title="References panel"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+        </button>
+      </div>
+    </header>
     <aside id="sidebar" aria-label="Topics and library">
       <div class="sidebar-head">
         <div class="brand">
           <svg width="34" height="34" viewBox="0 0 40 40" fill="none">
-            <rect width="40" height="40" rx="12" fill="#345ca7" />
+            <rect width="40" height="40" rx="12" fill="#2f4a73" />
             <path
               d="M7 13q7 0 12 5v13q-5-5-12-5zM33 13q-7 0-12 5v13q5-5 12-5z"
               fill="#fff"
             />
             <path
               d="M20 4l1.6 4.4L26 10l-4.4 1.6L20 16l-1.6-4.4L14 10l4.4-1.6z"
-              fill="#fcd887"
+              fill="#f5e3a1"
             /></svg
           >LearnWithAI
         </div>
-        <button id="close-topics" type="button" aria-label="Close topics">
+        <button id="close-topics" type="button" aria-label="Hide topics">
           ×
         </button>
       </div>
-      <button id="new" class="primary">＋ &nbsp; New topic</button>
+      <button id="new" class="primary" title="New topic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="label">New topic</span></button>
       <h4>Study topics</h4>
       <nav id="topics" aria-label="Study topics"></nav>
       <footer>
-        <button id="library">▤ &nbsp; Book library</button
-        ><button id="setup">⚙ &nbsp; Connections</button>
+        <button id="library" title="Book library"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"/></svg><span class="label">Book library</span></button
+        ><button id="setup" title="Connections"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg><span class="label">Connections</span></button>
         <small><i></i> Saved on this PC</small>
       </footer>
     </aside>
     <main>
-      <header class="desk-header">
-        <button
-          id="toggle-topics"
-          type="button"
-          aria-controls="sidebar"
-          aria-expanded="false"
-        >
-          Topics
-        </button>
-        <h1 id="title">Study desk</h1>
-        <div class="desk-actions">
-          <details class="menu" id="topic-tools" hidden>
-            <summary>Topic tools</summary>
-            <div class="menu-body" aria-label="Topic tools">
-              <button id="notes">Topic notes</button>
-              <button id="workspace">Study exports</button>
-            </div>
-          </details>
-          <button
-            id="toggle-rail"
-            type="button"
-            aria-controls="rail"
-            aria-expanded="false"
-          >
-            References
-          </button>
-        </div>
-      </header>
       <section id="chat" aria-label="Study conversation"></section>
       <div id="compose" aria-label="Ask a question" hidden>
+        <button id="ask-close" class="icon" type="button" aria-label="Minimise question box" title="Minimise (Esc)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
         <label class="visually-hidden" for="question">Question</label>
         <textarea
           id="question"
@@ -118,7 +150,7 @@
             </details>
           </div>
           <button class="primary" id="review" title="Review brief (Ctrl+Enter)">
-            Review brief <span aria-hidden="true">↗</span>
+            Review brief
           </button>
         </div>
         <small class="visually-hidden" id="hint"></small>
@@ -136,7 +168,9 @@
       </header>
       <section id="panel" aria-label="Reference details"></section>
     </aside>
+    <button id="ask-open" type="button" aria-controls="compose" aria-expanded="false" hidden>Ask</button>
     <div id="drawer-backdrop" hidden></div>
+    <div id="announce" class="visually-hidden" role="status"></div>
     <template id="review-template">
       <div class="review-grid">
         <div class="review-left">

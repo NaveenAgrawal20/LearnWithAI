@@ -126,15 +126,20 @@ function pendingTurn(topicId, question, provider, kind, cancel) {
   const article = node('article', null, 'pending')
   const answer = node('div', null, 'answer')
   const output = node('div', null, 'formatted')
+  // The seconds counter is visual only. Screen readers hear each change of
+  // stage once, through #announce.
   const status = node('small')
-  status.setAttribute('role', 'status')
+  const announce = (text) => {
+    if ($('announce').textContent !== text) $('announce').textContent = text
+  }
   const stop = button('Stop', async () => {
     stop.disabled = true
+    progress()
     await cancel()
   })
   answer.append(output)
   article.append(
-    node('div', question, 'q'),
+    questionLine(question),
     node('b', names[provider]),
     answer,
     status,
@@ -146,6 +151,13 @@ function pendingTurn(topicId, question, provider, kind, cancel) {
   let received = '',
     frame = null
   function progress() {
+    announce(
+      stop.disabled
+        ? 'Stopping'
+        : received
+          ? names[provider] + ' is writing'
+          : 'Waiting for ' + names[provider],
+    )
     const seconds = Math.round((Date.now() - began) / 1000)
     status.textContent = stop.disabled
       ? 'Stopping…'
@@ -187,6 +199,12 @@ function pendingTurn(topicId, question, provider, kind, cancel) {
     },
   }
 }
+// The question, marked the way you would mark a line in a book.
+function questionLine(text) {
+  const line = node('div', null, 'q')
+  line.append(node('mark', text))
+  return line
+}
 function empty(where, heading, text) {
   const box = node('div', null, 'empty')
   box.append(node('h2', heading), node('p', text))
@@ -204,18 +222,37 @@ function updateDrawers() {
   const referenceOverlay = narrowReferences.matches && !$('rail').hidden
   $('drawer-backdrop').hidden = !(topicsOverlay || referenceOverlay)
   document.querySelector('main').inert = topicsOverlay || referenceOverlay
+  document.querySelector('.desk-header').inert =
+    topicsOverlay || referenceOverlay
+  $('ask-open').inert = topicsOverlay || referenceOverlay
   $('sidebar').inert = referenceOverlay
   $('rail').inert = topicsOverlay
 }
 
+// On a wide screen the topic list is part of the page, so hiding it is a
+// preference that is remembered. On a narrow one it is a temporary drawer.
+function syncTopics() {
+  const open = narrowTopics.matches
+    ? document.body.classList.contains('topics-open')
+    : !document.body.classList.contains('topics-hidden')
+  $('toggle-topics').setAttribute('aria-expanded', String(open))
+}
+
 function setTopicsOpen(open, returnFocus = true) {
+  if (!narrowTopics.matches) {
+    document.body.classList.toggle('topics-hidden', !open)
+    localStorage.topicsHidden = open ? '' : '1'
+    syncTopics()
+    if (!open && returnFocus) $('toggle-topics').focus()
+    return
+  }
   if (open && !$('rail').hidden && narrowReferences.matches)
     setReferencesOpen(false, false)
   document.body.classList.toggle('topics-open', open)
-  $('toggle-topics').setAttribute('aria-expanded', String(open))
+  syncTopics()
   updateDrawers()
   if (open) $('close-topics').focus()
-  else if (returnFocus && narrowTopics.matches) $('toggle-topics').focus()
+  else if (returnFocus) $('toggle-topics').focus()
 }
 
 function setReferencesOpen(open, returnFocus = true) {
@@ -229,7 +266,8 @@ function setReferencesOpen(open, returnFocus = true) {
   else if (!open && returnFocus) $('toggle-rail').focus()
 }
 
-$('toggle-topics').onclick = () => setTopicsOpen(true)
+$('toggle-topics').onclick = () =>
+  setTopicsOpen($('toggle-topics').getAttribute('aria-expanded') !== 'true')
 $('close-topics').onclick = () => setTopicsOpen(false)
 $('toggle-rail').onclick = () => setReferencesOpen($('rail').hidden)
 $('close-rail').onclick = () => setReferencesOpen(false)
@@ -237,8 +275,29 @@ $('drawer-backdrop').onclick = () => {
   if (document.body.classList.contains('topics-open')) setTopicsOpen(false)
   else setReferencesOpen(false)
 }
-narrowTopics.addEventListener('change', () => setTopicsOpen(false, false))
+narrowTopics.addEventListener('change', () => {
+  document.body.classList.remove('topics-open')
+  syncTopics()
+  updateDrawers()
+})
 narrowReferences.addEventListener('change', updateDrawers)
+document.body.classList.toggle('topics-hidden', localStorage.topicsHidden === '1')
+syncTopics()
+
+// The question box folds into a round Ask button so the page is for reading.
+function setAskOpen(open, moveFocus = true) {
+  const held = $('compose').contains(document.activeElement)
+  document.body.classList.toggle('ask-open', open)
+  $('ask-open').setAttribute('aria-expanded', String(open))
+  if (!moveFocus) return
+  if (open) $('question').focus()
+  else if (held) $('ask-open').focus()
+}
+$('ask-open').onclick = () => setAskOpen(true)
+$('ask-close').onclick = () => {
+  setAskOpen(false)
+  $('ask-open').focus()
+}
 
 function closeDeskMenus(except) {
   for (const menu of document.querySelectorAll('.menu[open]')) {
@@ -255,6 +314,8 @@ document.addEventListener('keydown', (event) => {
   if (menu) {
     closeDeskMenus()
     menu.querySelector('summary').focus()
+  } else if ($('compose').contains(document.activeElement)) {
+    setAskOpen(false)
   } else if (document.body.classList.contains('topics-open')) {
     setTopicsOpen(false)
   } else if (!$('rail').hidden) {
@@ -310,7 +371,7 @@ async function load(id = topic?.id || Number(localStorage.lastTopic)) {
   }
   $('notes').hidden = !topic
   $('workspace').hidden = !topic
-  $('topic-tools').hidden = !topic
+  $('ask-open').hidden = !topic
   $('compose').hidden = !topic
   $('book').replaceChildren(
     new Option('No book · open research', ''),
@@ -341,6 +402,8 @@ async function load(id = topic?.id || Number(localStorage.lastTopic)) {
     hints()
   }
   render()
+  // An empty topic starts with the box open; otherwise reading comes first.
+  setAskOpen(Boolean(topic) && !topic.history.length, false)
 }
 function pageName(r) {
   if (r.kind === 'web') return 'W' + r.web_id
@@ -445,17 +508,20 @@ function render() {
   for (const turn of topic?.history || []) {
     const article = node('article')
     article.append(
-      node('div', turn.question, 'q'),
+      questionLine(turn.question),
       node('b', names[turn.provider]),
     )
     article.append(answerView(turn))
     if (turn.refs.length && turn.provider !== 'extract') {
-      article.append(node('small', 'Passages included in the brief'))
-      turn.refs.forEach((r) =>
-        article.append(button(pageName(r), () => openSource(r))),
+      const refs = node('div', null, 'refs')
+      refs.append(
+        node('small', 'Passages included in the brief'),
+        ...turn.refs.map((r) => button(pageName(r), () => openSource(r))),
       )
+      article.append(refs)
     }
-    article.append(
+    const tools = node('div', null, 'turn-tools')
+    tools.append(
       button('Turn details', () => {
         openBox('Turn details')
         for (const [k, v] of Object.entries({
@@ -471,6 +537,7 @@ function render() {
       }),
       button('Save answer', () => artifact(turn.answer, turn.id, 'Answer.md')),
     )
+    article.append(tools)
     chat.append(article)
   }
   if (topic && pending?.topic === topic.id) chat.append(pending.article)
@@ -1537,6 +1604,7 @@ async function review(creation = null) {
         pending = pendingTurn(key, question, provider, creation?.kind, cancel)
         modal.close()
         $('status').hidden = true
+        setAskOpen(false)
         render()
       },
       add: (chunk) => pending?.add(chunk),
@@ -1552,6 +1620,8 @@ async function review(creation = null) {
       const result = await job('topics/' + key + '/ask', data, live)
       finishPending()
       if (!result) return
+      if (model) $('announce').textContent = 'Answer ready'
+      else setAskOpen(false)
       if (!creation && localStorage.getItem(draftKey) === snapshot) {
         const saved = JSON.parse(snapshot)
         for (const k of [
