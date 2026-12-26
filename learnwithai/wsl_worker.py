@@ -102,6 +102,7 @@ def check():
             "--strict-mcp-config",
             "--no-session-persistence",
             "--setting-sources",
+            "--include-partial-messages",
         )
     ):
         fail("Unsupported · Update Claude Code.")
@@ -127,9 +128,23 @@ def supervise(args, data=None):
                     child.kill()
 
         threading.Thread(target=watch, daemon=True).start()
-        out, _ = child.communicate(data)
-        if out:
-            sys.stdout.buffer.write(out)
+        if not data:
+            child.wait()
+            return
+
+        def feed():
+            # Write from a second thread so a long brief can't block the reading below.
+            try:
+                child.stdin.write(data)
+                child.stdin.close()
+            except OSError:
+                pass  # the child exited early; its output explains why
+
+        threading.Thread(target=feed, daemon=True).start()
+        # Forward each line as it arrives instead of waiting for the whole answer.
+        for line in child.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
 
 
 def discover_models():
@@ -252,7 +267,9 @@ def main():
             "--input-format",
             "text",
             "--output-format",
-            "json",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
             "--tools",
             "",
             "--no-session-persistence",

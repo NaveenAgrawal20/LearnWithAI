@@ -64,6 +64,8 @@ def main():
             port=args.port,
             access_log=False,
             proxy_headers=False,
+            # Ctrl+C must not wait for an answer that is still streaming to the page.
+            timeout_graceful_shutdown=3,
         )
     except KeyboardInterrupt:
         sys.exit(0)

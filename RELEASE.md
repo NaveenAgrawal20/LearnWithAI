@@ -31,7 +31,7 @@ If you changed the browser rendering bundle, rebuild it with npm ci followed by 
 Review the staged paths before committing. Keep local data, configuration, notes, test exports, model weights, and books outside the release.
 
 ~~~powershell
-git add -- .gitattributes .gitignore MANIFEST.in pyproject.toml README.md RELEASE.md RETRIEVAL.md CHUNKING_TUTORIAL.md Start.ps1 Setup-Retrieval.ps1 requirements.txt benchmark.py chunking_tutorial.py build.mjs render.js package.json package-lock.json test_study.py test_workspace.py test_portability.py learnwithai
+git add -- .gitattributes .gitignore MANIFEST.in pyproject.toml README.md RELEASE.md RETRIEVAL.md CHUNKING_TUTORIAL.md Start.ps1 Setup-Retrieval.ps1 requirements.txt benchmark.py chunking_tutorial.py build.mjs render.js package.json package-lock.json test_study.py test_workspace.py test_portability.py test_streaming.py learnwithai
 git diff --cached --check
 git diff --cached --stat
 git commit -m "Release LearnWithAI $version"

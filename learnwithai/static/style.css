@@ -511,6 +511,10 @@ article button {
   color: var(--blue);
   margin: 3px 5px 3px 0;
 }
+.pending > small {
+  display: block;
+  margin: 8px 0 4px;
+}
 .answer-actions {
   display: flex;
   flex-wrap: wrap;

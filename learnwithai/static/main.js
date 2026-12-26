@@ -13,6 +13,7 @@ let state,
   options = {},
   tab = 'sources',
   working = false,
+  pending = null, // the answer being written right now
   draft = {}
 const modal = $('modal'),
   body = $('body'),
@@ -87,12 +88,24 @@ async function api(path, data, method = 'POST') {
     )
   return result
 }
-async function job(path, data) {
+// Pass `live` to show the text as it arrives: live.start(cancel) runs once the
+// server accepts the job, then live.add(text) runs for each new piece.
+async function job(path, data, live) {
   if (working) throw Error('Wait for the current job to finish.')
   working = true
+  let stream
   try {
     const { id } = await api(path, data)
     const cancel = () => api('jobs/' + id + '/cancel', {})
+    if (live) {
+      live.start(cancel)
+      stream = new EventSource('/api/jobs/' + id + '/stream')
+      stream.onmessage = (event) => live.add(JSON.parse(event.data))
+      stream.addEventListener('end', () => stream.close())
+      // Reconnecting would send the answer again from the start. The loop below
+      // still finishes the job if the stream drops.
+      stream.onerror = () => stream.close()
+    }
     while (true) {
       const j = await api('jobs/' + id)
       if (j.state === 'done') {
@@ -100,11 +113,78 @@ async function job(path, data) {
         return j.result
       }
       if (j.state === 'error') throw Error(j.message)
-      notify(j.message + '…', cancel)
+      if (!live) notify(j.message + '…', cancel)
       await new Promise((r) => setTimeout(r, 400))
     }
   } finally {
+    stream?.close()
     working = false
+  }
+}
+// A turn shown in the chat while its answer is still being written.
+function pendingTurn(topicId, question, provider, kind, cancel) {
+  const article = node('article', null, 'pending')
+  const answer = node('div', null, 'answer')
+  const output = node('div', null, 'formatted')
+  const status = node('small')
+  status.setAttribute('role', 'status')
+  const stop = button('Stop', async () => {
+    stop.disabled = true
+    await cancel()
+  })
+  answer.append(output)
+  article.append(
+    node('div', question, 'q'),
+    node('b', names[provider]),
+    answer,
+    status,
+    stop,
+  )
+  // Diagrams arrive as raw data, so show progress instead of the text.
+  const drawing = kind === 'mind-map' || kind === 'diagram'
+  const began = Date.now()
+  let received = '',
+    frame = null
+  function progress() {
+    const seconds = Math.round((Date.now() - began) / 1000)
+    status.textContent = stop.disabled
+      ? 'Stopping…'
+      : !received
+        ? 'Waiting for ' + names[provider] + '… ' + seconds + ' s'
+        : drawing
+          ? 'Drawing · ' + received.length + ' characters received'
+          : 'Writing… ' + seconds + ' s'
+  }
+  function draw() {
+    frame = null
+    // Follow the new text only if the reader is already at the bottom.
+    const follow =
+      chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80
+    if (!drawing) {
+      try {
+        output.replaceChildren(window.renderStudyAnswer(received))
+      } catch {
+        output.textContent = received
+      }
+    }
+    progress()
+    if (follow) chat.scrollTop = chat.scrollHeight
+  }
+  progress()
+  const timer = setInterval(progress, 1000)
+  return {
+    topic: topicId,
+    article,
+    add(chunk) {
+      received += chunk
+      // Redraw at most ten times a second, however fast the text arrives.
+      frame ??= setTimeout(draw, 100)
+    },
+    remove() {
+      clearInterval(timer)
+      clearTimeout(frame)
+      article.remove()
+    },
   }
 }
 function empty(where, heading, text) {
@@ -355,7 +435,7 @@ function render() {
       'Start a topic to keep your questions, sources and code together.',
     )
     chat.firstChild.append(button('Create a topic', () => edit(), 'primary'))
-  } else if (!topic.history.length) {
+  } else if (!topic.history.length && pending?.topic !== topic.id) {
     empty(
       chat,
       topic.title,
@@ -393,6 +473,7 @@ function render() {
     )
     chat.append(article)
   }
+  if (topic && pending?.topic === topic.id) chat.append(pending.article)
   chat.scrollTop = chat.scrollHeight
   side(tab)
 }
@@ -1448,11 +1529,28 @@ async function review(creation = null) {
     }
     const draftKey = 'draft' + key,
       snapshot = localStorage.getItem(draftKey)
+    // Model replies take a while, so the dialog closes and the answer appears in
+    // the chat. Manual and excerpt turns finish at once and stay as before.
+    const model = ['codex', 'claude', 'llama'].includes(provider)
+    const live = model && {
+      start(cancel) {
+        pending = pendingTurn(key, question, provider, creation?.kind, cancel)
+        modal.close()
+        $('status').hidden = true
+        render()
+      },
+      add: (chunk) => pending?.add(chunk),
+    }
+    const finishPending = () => {
+      pending?.remove()
+      pending = null
+    }
     busy = true
     grid.inert = footer.inert = true
     sync()
     try {
-      const result = await job('topics/' + key + '/ask', data)
+      const result = await job('topics/' + key + '/ask', data, live)
+      finishPending()
       if (!result) return
       if (!creation && localStorage.getItem(draftKey) === snapshot) {
         const saved = JSON.parse(snapshot)
@@ -1469,12 +1567,26 @@ async function review(creation = null) {
         localStorage.setItem(draftKey, JSON.stringify(saved))
       }
       if (topic.id === key) {
-        modal.close()
+        // Leave any other dialog opened in the meantime alone.
+        if (grid.isConnected && modal.open) modal.close()
         tab = creation ? 'artifacts' : 'sources'
         await load(key)
         const created = topic.artifacts.find((a) => a.id === result.artifact)
-        if (created) openArtifact(created)
+        if (created && !modal.open) openArtifact(created)
+      } else {
+        notify('Answer saved in its topic.')
       }
+    } catch (error) {
+      const closed = pending !== null
+      finishPending()
+      if (closed) {
+        if (topic.id === key) {
+          render()
+          // Bring back the same review, with its edits, so it can be sent again.
+          if (grid.isConnected && !modal.open) modal.showModal()
+        }
+      }
+      throw error
     } finally {
       busy = false
       grid.inert = footer.inert = false

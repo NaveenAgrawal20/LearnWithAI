@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -273,6 +274,33 @@ def codex(brief, settings, cancel):
     return out.decode().strip(), confirmed
 
 
+async def read_events(response, on_text):
+    """Collect an OpenAI-style event stream, passing each piece of text on."""
+    result, pieces, finished = {}, [], False
+    async for line in response.aiter_lines():
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            finished = True
+            break
+        packet = json.loads(data)
+        if "error" in packet:
+            raise Failure(classify(str(packet["error"])[:500]))
+        result.update({k: packet[k] for k in ("model", "usage") if packet.get(k)})
+        for choice in packet.get("choices") or []:
+            text = (choice.get("delta") or {}).get("content")
+            if text:
+                pieces.append(text)
+                if on_text:
+                    on_text(text)
+            finished = finished or bool(choice.get("finish_reason"))
+    if not finished:
+        # Never save half an answer as if it were complete.
+        raise Failure("Connection lost · The answer stopped early. Retry.")
+    return result, "".join(pieces)
+
+
 class Llama:
     def __init__(self):
         self.process = None
@@ -350,8 +378,6 @@ class Llama:
                 job.check()
                 if not self.running():
                     if linux:
-                        import json
-
                         msg = self.process.stdout.read()
                         close_wsl(self.process)
                         if msg:
@@ -377,7 +403,7 @@ class Llama:
                 raise Failure("Model unavailable · Load a model first.")
             return {"models": models, "managed": self.running() and self.port == port}
 
-    async def ask(self, port, brief, settings, cancel):
+    async def ask(self, port, brief, settings, cancel, on_text=None):
         import asyncio
 
         async with httpx.AsyncClient(
@@ -385,14 +411,24 @@ class Llama:
         ) as client:
 
             async def request():
-                r = await client.post(
-                    f"http://127.0.0.1:{port}/v1/chat/completions",
-                    json={**settings, "messages": [{"role": "user", "content": brief}]},
-                )
-                if r.is_error:
-                    raise Failure(classify(str(r.status_code) + " " + r.text[:500]))
-                result = r.json()
-                answer = result["choices"][0]["message"]["content"]
+                body = {
+                    **settings,
+                    "messages": [{"role": "user", "content": brief}],
+                    "stream": True,
+                    "stream_options": {"include_usage": True},
+                }
+                url = f"http://127.0.0.1:{port}/v1/chat/completions"
+                async with client.stream("POST", url, json=body) as r:
+                    if r.is_error:
+                        await r.aread()
+                        raise Failure(classify(str(r.status_code) + " " + r.text[:500]))
+                    if "text/event-stream" in r.headers.get("content-type", ""):
+                        result, answer = await read_events(r, on_text)
+                    else:
+                        # A server that ignores "stream" replies with one JSON object.
+                        await r.aread()
+                        result = r.json()
+                        answer = result["choices"][0]["message"]["content"]
                 if not answer or not answer.strip():
                     raise Failure(
                         "Empty answer · Increase output limit or change model."
@@ -414,8 +450,6 @@ llama = Llama()
 
 
 def worker_process(mode, *, transport, **payload):
-    import json
-
     worker = Path(__file__).with_name("wsl_worker.py")
     if transport == "wsl":
         command = [
@@ -463,8 +497,7 @@ def close_wsl(p):
     p.stdout.close()
 
 
-def claude_request(mode, brief=None, settings=None, cancel=None):
-    import json
+def claude_request(mode, brief=None, settings=None, cancel=None, on_text=None):
     import threading
 
     transport = claude_route()
@@ -480,10 +513,25 @@ def claude_request(mode, brief=None, settings=None, cancel=None):
     p = worker_process(
         mode, transport=transport, brief=brief, settings=settings, executable=executable
     )
-    output = []
-    reader = threading.Thread(
-        target=lambda: output.append(p.stdout.read()), daemon=True
-    )
+    replies = []
+
+    def read():
+        # One JSON object per line. Asking also sends the answer piece by piece.
+        for line in p.stdout:
+            try:
+                packet = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(packet, dict):
+                continue
+            if packet.get("type") == "stream_event":
+                delta = packet.get("event", {}).get("delta", {})
+                if on_text and delta.get("type") == "text_delta":
+                    on_text(delta.get("text", ""))
+            elif "failure" in packet or packet.get("type") in (None, "result"):
+                replies.append(packet)
+
+    reader = threading.Thread(target=read, daemon=True)
     reader.start()
     try:
         for _ in range(960 if mode == "ask" else 120):
@@ -496,19 +544,19 @@ def claude_request(mode, brief=None, settings=None, cancel=None):
             raise Failure("Claude timed out · Check the configured CLI and retry.")
     finally:
         close_wsl(p)
-    try:
-        data = json.loads(output[0])
-    except (ValueError, IndexError):
+    if not replies:
         raise Failure(
             "Claude unavailable · Verify the configured CLI, sign-in and transport."
         )
+    data = replies[-1]
     if "failure" in data:
         raise Failure(data["failure"])
     return data
 
 
-def claude(brief=None, settings=None, cancel=None):
-    data = claude_request("ask" if brief else "check", brief, settings, cancel)
+def claude(brief=None, settings=None, cancel=None, on_text=None):
+    mode = "ask" if brief else "check"
+    data = claude_request(mode, brief, settings, cancel, on_text)
     if brief is None:
         return "Claude " + data["plan"] + " · subscription verified"
     if data.get("is_error") or not data.get("result"):

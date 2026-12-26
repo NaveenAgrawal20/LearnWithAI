@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -97,10 +97,14 @@ class Job:
         self.cancel = threading.Event()
         self.state = "working"
         self.result = None
+        self.parts = []  # answer text received so far
 
     def check(self):
         if self.cancel.is_set():
             raise Failure("Cancelled")
+
+    def write(self, text):
+        self.parts.append(text)
 
     def run(self, work):
         try:
@@ -139,6 +143,33 @@ def poll(key: str, request: Request):
     if request.method == "POST":
         job.cancel.set()
     return {"state": job.state, "message": job.message, "result": job.result}
+
+
+@app.get("/api/jobs/{key}/stream")
+async def stream(key: str):
+    """Send the answer text as server-sent events while the job produces it.
+
+    This only previews text. The saved answer and any error come from poll().
+    """
+    job = active.get(key)
+    if not job:
+        raise Failure("Job ended or app restarted. Reload to see saved answers.")
+
+    async def events():
+        sent = 0
+        while True:
+            # Read the state before the text, so the last pieces are never missed.
+            finished = job.state != "working"
+            ready = len(job.parts)
+            if ready > sent:
+                yield "data: " + json.dumps("".join(job.parts[sent:ready])) + "\n\n"
+                sent = ready
+            if finished:
+                yield "event: end\ndata: {}\n\n"
+                return
+            await asyncio.sleep(0.05)
+
+    return StreamingResponse(events(), media_type="text/event-stream")
 
 
 def rows(sql, *params):
@@ -572,7 +603,7 @@ def ask(key: int, data: Turn, request: Request):
                 {"method": "Manual import · provider unverified"},
             )
         elif data.provider == "claude":
-            answer, confirmed = claude(data.brief, options, job.cancel)
+            answer, confirmed = claude(data.brief, options, job.cancel, job.write)
         elif data.provider == "codex":
             answer, confirmed = codex(data.brief, provider_options, job.cancel)
             if "source_mode" in data.model_fields_set:
@@ -587,7 +618,9 @@ def ask(key: int, data: Turn, request: Request):
                     "schema": schema.model_json_schema(),
                 }
             answer, confirmed = asyncio.run(
-                llama.ask(local().port, data.brief, local_options, job.cancel)
+                llama.ask(
+                    local().port, data.brief, local_options, job.cancel, job.write
+                )
             )
         artifact_file = None
         if data.artifact_kind:
