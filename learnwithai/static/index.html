@@ -11,23 +11,28 @@
     <script defer src="/static/workspace.js"></script>
   </head>
   <body>
-    <aside>
-      <div class="brand">
-        <svg width="34" height="34" viewBox="0 0 40 40" fill="none">
-          <rect width="40" height="40" rx="12" fill="#345ca7" />
-          <path
-            d="M7 13q7 0 12 5v13q-5-5-12-5zM33 13q-7 0-12 5v13q5-5 12-5z"
-            fill="#fff"
-          />
-          <path
-            d="M20 4l1.6 4.4L26 10l-4.4 1.6L20 16l-1.6-4.4L14 10l4.4-1.6z"
-            fill="#fcd887"
-          /></svg
-        >LearnWithAI
+    <aside id="sidebar" aria-label="Topics and library">
+      <div class="sidebar-head">
+        <div class="brand">
+          <svg width="34" height="34" viewBox="0 0 40 40" fill="none">
+            <rect width="40" height="40" rx="12" fill="#345ca7" />
+            <path
+              d="M7 13q7 0 12 5v13q-5-5-12-5zM33 13q-7 0-12 5v13q5-5 12-5z"
+              fill="#fff"
+            />
+            <path
+              d="M20 4l1.6 4.4L26 10l-4.4 1.6L20 16l-1.6-4.4L14 10l4.4-1.6z"
+              fill="#fcd887"
+            /></svg
+          >LearnWithAI
+        </div>
+        <button id="close-topics" type="button" aria-label="Close topics">
+          ×
+        </button>
       </div>
       <button id="new" class="primary">＋ &nbsp; New topic</button>
       <h4>Study topics</h4>
-      <nav id="topics"></nav>
+      <nav id="topics" aria-label="Study topics"></nav>
       <footer>
         <button id="library">▤ &nbsp; Book library</button
         ><button id="setup">⚙ &nbsp; Connections</button>
@@ -35,56 +40,103 @@
       </footer>
     </aside>
     <main>
-      <header>
-        <h2 id="title">Study desk</h2>
-        <div class="row">
-          <button id="notes">Topic notes</button
-          ><button id="workspace">Study exports</button>
+      <header class="desk-header">
+        <button
+          id="toggle-topics"
+          type="button"
+          aria-controls="sidebar"
+          aria-expanded="false"
+        >
+          Topics
+        </button>
+        <h1 id="title">Study desk</h1>
+        <div class="desk-actions">
+          <details class="menu" id="topic-tools" hidden>
+            <summary>Topic tools</summary>
+            <div class="menu-body" aria-label="Topic tools">
+              <button id="notes">Topic notes</button>
+              <button id="workspace">Study exports</button>
+            </div>
+          </details>
+          <button
+            id="toggle-rail"
+            type="button"
+            aria-controls="rail"
+            aria-expanded="false"
+          >
+            References
+          </button>
         </div>
       </header>
-      <section id="chat"></section>
-      <div id="compose">
-        <div class="row source-mode">
-          <label for="source-mode">Sources</label
-          ><select id="source-mode">
-            <option value="books">Books</option>
-            <option value="web">Web</option>
-            <option value="both">Books + Web</option>
-          </select>
-          <button id="web-research">Manage web sources</button>
-        </div>
-        <div class="row" id="book-row">
-          <select id="book" aria-label="Book"></select
-          ><button id="retrieval">Retrieval</button
-          ><button id="profiles">Profiles</button>
-        </div>
+      <section id="chat" aria-label="Study conversation"></section>
+      <div id="compose" aria-label="Ask a question" hidden>
+        <label class="visually-hidden" for="question">Question</label>
         <textarea
           id="question"
-          rows="3"
-          placeholder="Ask a question or explore a new idea…"
-          aria-label="Question"
+          rows="2"
+          placeholder="What would you like to understand?"
+          aria-describedby="hint"
         ></textarea>
-        <div class="row">
-          <select id="provider" aria-label="Provider">
-            <option value="extract">Book excerpts</option>
-            <option value="llama">llama.cpp</option>
-            <option value="codex">Codex · ChatGPT</option>
-            <option value="claude">Claude Code · Pro</option>
-            <option value="claude_manual">Claude · manual</option>
-            <option value="manual">Manual handoff</option></select
-          ><button id="settings">Settings</button
-          ><button class="primary" id="review">Review brief &nbsp; ↗</button>
+        <div class="composer-tools">
+          <div class="composer-choices">
+            <details class="menu" id="source-tools">
+              <summary title="Choose study sources">
+                <span id="source-summary">Books</span
+                ><span id="source-book"></span>
+              </summary>
+              <div class="menu-body" aria-label="Study sources">
+                <label for="source-mode">Search in</label>
+                <select id="source-mode">
+                  <option value="books">Books</option>
+                  <option value="web">Web</option>
+                  <option value="both">Books + Web</option>
+                </select>
+                <label id="book-row" for="book"
+                  >Book<select id="book"></select
+                ></label>
+                <button id="retrieval">Retrieval settings</button>
+                <button id="web-research">Manage web sources</button>
+              </div>
+            </details>
+            <select id="provider" aria-label="Provider">
+              <option value="extract">Book excerpts</option>
+              <option value="llama">llama.cpp</option>
+              <option value="codex">Codex · ChatGPT</option>
+              <option value="claude">Claude Code · Pro</option>
+              <option value="claude_manual">Claude · manual</option>
+              <option value="manual">Manual handoff</option>
+            </select>
+            <details class="menu" id="composer-options">
+              <summary aria-label="Options">
+                <span class="options-label">Options</span
+                ><span class="options-compact" aria-hidden="true">···</span>
+              </summary>
+              <div class="menu-body" aria-label="Provider options">
+                <button id="settings">Model settings</button>
+                <button id="profiles">Provider profiles</button>
+              </div>
+            </details>
+          </div>
+          <button class="primary" id="review" title="Review brief (Ctrl+Enter)">
+            Review brief <span aria-hidden="true">↗</span>
+          </button>
         </div>
-        <small id="hint"></small>
+        <small class="visually-hidden" id="hint"></small>
       </div>
     </main>
-    <section id="rail">
+    <aside id="rail" aria-label="References" hidden>
       <header>
-        <button id="sources">Sources</button
-        ><button id="artifacts">Artifacts</button>
+        <div class="rail-tabs" role="group" aria-label="Reference view">
+          <button id="sources" aria-pressed="true">Sources</button>
+          <button id="artifacts" aria-pressed="false">Artifacts</button>
+        </div>
+        <button id="close-rail" type="button" aria-label="Close references">
+          ×
+        </button>
       </header>
-      <section id="panel"></section>
-    </section>
+      <section id="panel" aria-label="Reference details"></section>
+    </aside>
+    <div id="drawer-backdrop" hidden></div>
     <template id="review-template">
       <div class="review-grid">
         <div class="review-left">

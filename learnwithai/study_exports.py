@@ -66,19 +66,25 @@ def markdown_note(topic, base_url="http://127.0.0.1:8765"):
     ]
     refs = sources_for(topic)
     for turn in topic["history"]:
-        locators = [
-            f"[{source_label(ref)}](#source-{citation_key(ref, refs.index(ref) + 1)})"
-            for ref in turn["refs"]
-            if ref in refs
-        ]
         answer = close_trailing_code_fence(turn["answer"])
         parts.append(f"## {turn['question']}\n\n{answer}")
-        if locators:
-            parts.append(
-                "**Sources for this answer**\n\n"
-                + "\n".join(f"- {item}" for item in locators)
-            )
-    parts.append("## Source excerpts")
+        if turn["refs"]:
+            parts.append(answer_sources(turn["refs"], refs))
+    parts.append(source_appendix(refs, base_url))
+    return "\n\n".join(parts) + "\n"
+
+
+def answer_sources(answer_refs, refs):
+    links = [
+        f"- [{source_label(ref)}](#source-{citation_key(ref, refs.index(ref) + 1)})"
+        for ref in answer_refs
+        if ref in refs
+    ]
+    return "**Sources for this answer**\n\n" + "\n".join(links)
+
+
+def source_appendix(refs, base_url):
+    parts = ["## Source excerpts"]
     for i, ref in enumerate(refs, 1):
         escaped_label = html.escape(source_label(ref), quote=False)
         text = "\n".join("> " + line for line in ref["text"].splitlines())
@@ -90,12 +96,16 @@ def markdown_note(topic, base_url="http://127.0.0.1:8765"):
         parts.append(
             f'<a id="source-{citation_key(ref, i)}"></a>\n\n### {escaped_label}\n\n{details}\n\n{text}'
         )
-    return "\n\n".join(parts) + "\n"
+    return "\n\n".join(parts)
 
 
 def html_note(topic, base_url="http://127.0.0.1:8765"):
+    return render_html(topic["title"], markdown_note(topic, base_url))
+
+
+def render_html(title, markdown):
     # Only our own generated anchor tags can be reinstated after HTML-disabled parsing.
-    rendered = MARKDOWN.render(markdown_note(topic, base_url))
+    rendered = MARKDOWN.render(markdown)
     rendered = re.sub(
         r"&lt;a id=&quot;(source-[wb]\d+)&quot;&gt;&lt;/a&gt;",
         r'<a id="\1"></a>',
@@ -104,7 +114,7 @@ def html_note(topic, base_url="http://127.0.0.1:8765"):
     rendered = re.sub(
         r'&lt;a id="(source-[wb]\d+)"&gt;&lt;/a&gt;', r'<a id="\1"></a>', rendered
     )
-    title = html.escape(topic["title"])
+    title = html.escape(title)
     return f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -117,8 +127,15 @@ td,th{{border:1px solid #ccd6e4;padding:.4rem}} table{{border-collapse:collapse}
 </style><main>{rendered}</main></html>"""
 
 
-def box(x, y, width, height, text, fill="#eef4ff"):
-    lines = textwrap.wrap(text, width=max(12, int(width / 9)))[:3] or [""]
+def box(x, y, width, height, text, fill="#eef4ff", *, max_lines=3):
+    wrap_at = max(12, int(width / 9))
+    if max_lines is None:
+        lines = [
+            line for part in text.splitlines() for line in textwrap.wrap(part, wrap_at)
+        ]
+    else:
+        lines = textwrap.wrap(text, wrap_at)[:max_lines]
+    lines = lines or [""]
     label = "".join(
         f'<tspan x="{x + 14}" y="{y + 23 + i * 18}">{html.escape(line)}</tspan>'
         for i, line in enumerate(lines)

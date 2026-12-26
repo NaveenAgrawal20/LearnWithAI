@@ -5,11 +5,13 @@ import threading
 import zipfile
 from contextlib import closing
 from types import SimpleNamespace
+from xml.etree import ElementTree
 
 import pymupdf
 import pytest
+from fastapi.testclient import TestClient
 
-from learnwithai import catalog, research, study_exports, wiki
+from learnwithai import app, catalog, research, study_exports, wiki
 from learnwithai import library as lib
 from learnwithai.providers import Failure
 
@@ -35,6 +37,81 @@ class TestJob:
 
     def check(self):
         pass
+
+
+def test_reviewed_ai_artifacts_save_with_their_turn_and_sources(isolated, monkeypatch):
+    # Manual import exercises the same conversion and persistence as model responses.
+    monkeypatch.setattr(app, "submit", lambda _message, run: run(TestJob()))
+    client = TestClient(app.app, base_url="http://127.0.0.1", headers={"X-Study": "1"})
+    key = client.post("/api/topics", json={"title": "Grouped validation"}).json()["id"]
+    topic = f"/api/topics/{key}"
+    source = research.add(
+        key,
+        "Validation docs",
+        "https://example.org/groups",
+        "Keep each patient in one group.",
+        "Manually pasted",
+    )
+    turn = {
+        "provider": "manual",
+        "question": "Use a patient example",
+        "brief": f"Use a patient example. [W{source}] Keep each patient in one group.",
+        "source_mode": "web",
+        "web_ids": [source],
+    }
+    rejected = client.post(
+        f"{topic}/ask", json=dict(turn, artifact_kind="diagram", response="Only prose")
+    )
+    assert rejected.status_code == 400
+    assert "invalid diagram" in rejected.json()["detail"]
+    assert client.get(topic).json()["history"] == []
+    assert client.get(topic).json()["artifacts"] == []
+
+    diagram = client.post(
+        f"{topic}/ask",
+        json=dict(
+            turn,
+            artifact_kind="mind-map",
+            response='{"title":"Patient groups","branches":[{"label":"One patient","children":["Two visits <script>"]}]}',
+        ),
+    ).json()
+    saved = client.get(topic).json()
+    svg = saved["artifacts"][0]
+    assert svg["id"] == diagram["artifact"]
+    assert svg["turn_id"] == diagram["turn"]
+    assert "Two visits &lt;script&gt;" in svg["content"]
+    assert "W" + str(source) in svg["content"]
+    root = ElementTree.fromstring(svg["content"])
+    assert all(not element.tag.endswith("script") for element in root.iter())
+    assert saved["history"][0]["refs"][0]["web_id"] == source
+
+    client.post(
+        f"{topic}/ask",
+        json=dict(turn, artifact_kind="html", response="## Grouping\n\n[W1] <script>"),
+    ).raise_for_status()
+    note = client.get(topic).json()["artifacts"][0]
+    assert note["name"].endswith(".html")
+    assert f'id="source-w{source}"' in note["content"]
+    assert "https://example.org/groups" in note["content"]
+    assert "<script>" not in note["content"]
+
+    generated = client.post(
+        f"{topic}/ask",
+        json=dict(
+            turn, artifact_kind="wiki", response="## Example\n\nGroup the two visits."
+        ),
+    ).json()
+    draft = client.post(
+        f"{topic}/wiki",
+        json={
+            "kind": "concept",
+            "title": "Patient groups",
+            "artifact_id": generated["artifact"],
+        },
+    ).json()
+    assert "Group the two visits." in draft["proposed"]
+    assert (wiki.VAULT / draft["inbox"]).is_file()
+    assert not (wiki.VAULT / draft["target"]).exists()
 
 
 def make_pdf(path, text, pages=1):

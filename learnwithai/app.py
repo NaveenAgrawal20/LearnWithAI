@@ -16,7 +16,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, model_catalog, research, retrieval, study_exports, wiki
+from . import (
+    ai_artifacts,
+    catalog,
+    model_catalog,
+    research,
+    retrieval,
+    study_exports,
+    wiki,
+)
 from . import library as lib
 from .config import settings
 from .providers import (
@@ -501,6 +509,7 @@ class SourceSpan(BaseModel):
 
 
 class Turn(Profile, Query):
+    artifact_kind: ai_artifacts.ArtifactKind | None = None
     source_mode: Literal["books", "web", "both"] = "books"
     web_ids: list[int] = Field(default_factory=list, max_length=30)
     brief: str = Field(min_length=1, max_length=60000)
@@ -510,9 +519,14 @@ class Turn(Profile, Query):
 
 
 @app.post("/api/topics/{key}/ask")
-def ask(key: int, data: Turn):
-    topic(key)
+def ask(key: int, data: Turn, request: Request):
+    title = topic(key)["title"]
+    base_url = str(request.base_url).rstrip("/")
     require_enabled(data.provider)
+    if data.artifact_kind and data.provider == "extract":
+        raise Failure(
+            "Choose a model provider or manual handoff to create an AI artifact."
+        )
     options = data.options()
     # New composer turns use reviewed web sources from the research panel.
     # Older callers can still request the documented Codex web mode.
@@ -564,10 +578,25 @@ def ask(key: int, data: Turn):
             if "source_mode" in data.model_fields_set:
                 confirmed["web_search"] = "disabled; reviewed sources only"
         else:
+            local_options = dict(options)
+            schema = ai_artifacts.DIAGRAM_SCHEMAS.get(data.artifact_kind)
+            if schema:
+                # llama.cpp can constrain diagram output to our data shape while sampling.
+                local_options["response_format"] = {
+                    "type": "json_schema",
+                    "schema": schema.model_json_schema(),
+                }
             answer, confirmed = asyncio.run(
-                llama.ask(local().port, data.brief, options, job.cancel)
+                llama.ask(local().port, data.brief, local_options, job.cancel)
             )
+        artifact_file = None
+        if data.artifact_kind:
+            name, content, answer = ai_artifacts.build(
+                data.artifact_kind, title, answer, refs, base_url
+            )
+            artifact_file = (name, content)
         job.check()
+        # Commit the answer and its artifact together so a retry cannot leave an orphan file.
         with closing(lib.db()) as c, c:
             turn = c.execute(
                 """INSERT INTO turns(topic,question,brief,answer,provider,requested,confirmed,refs)
@@ -583,8 +612,14 @@ def ask(key: int, data: Turn):
                     json.dumps(refs),
                 ),
             ).lastrowid
+            result = {"turn": turn}
+            if artifact_file:
+                result["artifact"] = c.execute(
+                    "INSERT INTO artifacts(topic,name,content,turn_id) VALUES(?,?,?,?)",
+                    (key, *artifact_file, turn),
+                ).lastrowid
             c.execute("UPDATE topics SET updated=CURRENT_TIMESTAMP WHERE id=?", (key,))
-        return {"turn": turn}
+        return result
 
     return submit("Waiting for " + data.provider, run)
 
@@ -625,6 +660,7 @@ class DraftRequest(BaseModel):
     kind: Literal["concept", "paper", "book", "docs", "map"]
     title: str = Field(min_length=1, max_length=120)
     related: list[str] = Field(default_factory=list, max_length=20)
+    artifact_id: int | None = None
 
 
 class DraftEdit(BaseModel):
@@ -639,7 +675,23 @@ def note_index():
 
 @app.post("/api/topics/{key}/wiki")
 def create_wiki_draft(key: int, data: DraftRequest):
-    return wiki.create(topic(key), **data.model_dump())
+    study_topic = topic(key)
+    artifact_text = None
+    if data.artifact_id is not None:
+        item = next(
+            (
+                item
+                for item in study_topic["artifacts"]
+                if item["id"] == data.artifact_id
+            ),
+            None,
+        )
+        if item is None or not item["name"].lower().endswith(".md"):
+            raise Failure("Choose a Markdown artifact from this topic.")
+        artifact_text = item["content"]
+    return wiki.create(
+        study_topic, data.kind, data.title, data.related, artifact_text=artifact_text
+    )
 
 
 @app.get("/api/topics/{key}/wiki")

@@ -3,8 +3,16 @@
 // Shared dialogs use main.js's text-only DOM helpers. A source or note may
 // contain arbitrary text, so its content never becomes executable markup.
 function syncSourceMode() {
-  $('book-row').hidden = $('source-mode').value === 'web'
-  $('web-research').hidden = $('source-mode').value === 'books'
+  const mode = $('source-mode').value
+  const hasBook = mode !== 'web'
+  const book = $('book').selectedOptions[0]
+  $('book-row').hidden = !hasBook
+  $('retrieval').hidden = !hasBook
+  $('web-research').hidden = mode === 'books'
+  $('source-summary').textContent = $('source-mode').selectedOptions[0].text
+  $('source-book').textContent = hasBook && book?.value ? book.text : ''
+  $('source-tools').querySelector('summary').title =
+    hasBook && book?.value ? 'Sources · ' + book.text : 'Choose study sources'
 }
 
 $('source-mode').onchange = () => {
@@ -359,13 +367,66 @@ function downloadText(name, text, mime) {
   setTimeout(() => URL.revokeObjectURL(address), 3000)
 }
 
+function openArtifact(artifact) {
+  openBox(artifact.name)
+  const extension = artifact.name.split('.').at(-1)
+  const mime =
+    {
+      svg: 'image/svg+xml',
+      csv: 'text/csv',
+      html: 'text/html',
+      md: 'text/markdown',
+    }[extension] || 'text/plain'
+  const turn = topic.history.find((entry) => entry.id === artifact.turn_id)
+  if (turn) {
+    const model =
+      turn.confirmed.model?.split(/[\\/]/).at(-1) ||
+      turn.confirmed.models?.join(', ')
+    body.append(
+      node('small', names[turn.provider] + (model ? ' · ' + model : '')),
+    )
+  }
+  if (extension === 'svg') {
+    // Load the SVG as an image. It never becomes part of the app DOM.
+    const image = node('img', null, 'artifact-preview')
+    image.alt = artifact.name
+    const url = URL.createObjectURL(
+      new Blob([artifact.content], { type: mime }),
+    )
+    image.onload = image.onerror = () => URL.revokeObjectURL(url)
+    image.src = url
+    body.append(image)
+  }
+  body.append(
+    button(
+      'Download',
+      () => downloadText(artifact.name, artifact.content, mime),
+      'primary',
+    ),
+    button('Copy', () => copy(artifact.content)),
+  )
+  if (extension === 'md') {
+    body.append(button('Use in wiki draft', () => wikiDraftDialog(artifact.id)))
+  }
+  const source = node('pre', artifact.content)
+  if (extension === 'svg' || extension === 'html') {
+    const details = node('details')
+    details.append(node('summary', 'File source'), source)
+    body.append(details)
+  } else {
+    body.append(source)
+  }
+}
+
 $('workspace').onclick = () => workspaceDialog()
 
 async function workspaceDialog() {
   openBox('Study exports')
   const path = '/api/topics/' + topic.id
+  const create = button('Create with AI', createWithAI, 'primary')
   body.append(
-    node('h3', 'Notes and diagrams'),
+    create,
+    node('h3', 'Quick exports'),
     downloadLink('Markdown notes', path + '/export/markdown'),
     downloadLink('Offline HTML notes', path + '/export/html'),
     downloadLink('Mind map SVG', path + '/export/mind-map'),
@@ -373,10 +434,11 @@ async function workspaceDialog() {
     button('Chart from CSV', chartDialog),
     button('Export example project', projectDialog),
     node('h3', 'Second Brain'),
-    button('Create wiki draft', wikiDraftDialog),
+    button('Create wiki draft', () => wikiDraftDialog()),
     button('Concepts, sources and backlinks', wikiIndexDialog),
   )
   const drafts = await api('topics/' + topic.id + '/wiki')
+  if (!modal.open || !create.isConnected) return
   for (const draft of drafts) {
     body.append(
       button(
@@ -386,6 +448,107 @@ async function workspaceDialog() {
       ),
     )
   }
+}
+
+const artifactFormats = {
+  'mind-map': {
+    label: 'Mind map SVG',
+    prompt:
+      'Return only JSON. Set title to the topic and branches to an array of 1 to 8 objects. In each branch, set label to its name and children to an array of up to 4 short example or detail strings. Give each requested branch its own object. Keep titles and labels under 90 characters and details under 160 characters.',
+  },
+  diagram: {
+    label: 'Process diagram SVG',
+    prompt:
+      'Return only JSON. Set title to the process name and steps to an array of 2 to 8 objects in order. In each step, set label to its name and detail to one short plain-text explanation. Keep titles and labels under 90 characters and details under 160 characters.',
+  },
+  markdown: {
+    label: 'Markdown notes',
+    prompt:
+      'Write a standalone study note in Markdown, using headings, examples, and inline source citations where available.',
+  },
+  html: {
+    label: 'Offline HTML notes',
+    prompt:
+      'Write a standalone study note in Markdown with headings and inline source citations. The app will convert it to offline HTML.',
+  },
+  code: {
+    label: 'Code example',
+    prompt:
+      'Write an annotated code example in fenced Markdown. Include dependencies, sample inputs, expected output, and a small validation step. Keep all code for review.',
+  },
+  wiki: {
+    label: 'Wiki-ready Markdown',
+    prompt:
+      'Write a reusable concept note in Markdown. Include a short definition, an example, pitfalls, and sources when available. Use [[Wiki links]] only for related pages the user names.',
+  },
+}
+
+function createWithAI() {
+  openBox('Create with AI')
+  const format = node('select')
+  for (const [kind, item] of Object.entries(artifactFormats))
+    format.add(new Option(item.label, kind))
+  const formatLabel = node('label', 'Artifact')
+  formatLabel.append(format)
+
+  const provider = node('select')
+  for (const entry of $('provider').options) {
+    if (!entry.disabled && entry.value !== 'extract')
+      provider.add(new Option(entry.text, entry.value))
+  }
+  const current = $('provider').value
+  provider.value = current === 'extract' ? 'manual' : current
+  if (!provider.value) provider.selectedIndex = 0
+  const providerLabel = node('label', 'Provider')
+  providerLabel.append(provider)
+  const model = node('small')
+  const settings = () => (provider.value === current ? { ...options } : {})
+  provider.onchange = () => {
+    model.textContent = ['manual', 'claude_manual'].includes(provider.value)
+      ? 'Choose a model in the chat where you paste the brief.'
+      : settings().model
+        ? 'Model · ' + settings().model
+        : 'Provider default model · Select this provider and use Options in the composer to set an exact model.'
+  }
+  provider.onchange()
+  body.append(formatLabel, providerLabel, model)
+  const instruction = field('What should it make?', '', 4)
+  instruction.maxLength = 5500
+  instruction.placeholder =
+    'Example: Show how grouped validation prevents data leakage, using two visits from the same patient.'
+  const includeHistory = field(
+    'Include topic goal and recent discussion',
+    true,
+    0,
+    'checkbox',
+  )
+  const reviewButton = button(
+    'Review brief',
+    async () => {
+      const request = instruction.value.trim()
+      if (!request) throw Error('Describe what you want to create.')
+      reviewButton.disabled = true
+      try {
+        await review({
+          kind: format.value,
+          question: request,
+          provider: provider.value,
+          settings: settings(),
+          includeHistory: includeHistory.checked,
+          origin: reviewButton,
+        })
+      } finally {
+        reviewButton.disabled = !provider.value
+      }
+    },
+    'primary',
+  )
+  reviewButton.disabled = !provider.value
+  if (!provider.value)
+    model.textContent =
+      'Enable a model provider or manual handoff in app settings.'
+  body.append(reviewButton)
+  instruction.focus()
 }
 
 function chartDialog() {
@@ -513,7 +676,7 @@ function projectDialog() {
   )
 }
 
-function wikiDraftDialog() {
+function wikiDraftDialog(artifactId = null) {
   openBox('Create Second Brain draft')
   const kind = node('select')
   for (const [value, label] of [
@@ -541,6 +704,7 @@ function wikiDraftDialog() {
         const draft = await api('topics/' + topic.id + '/wiki', {
           kind: kind.value,
           title: title.value,
+          artifact_id: artifactId,
           related: links.value
             .split('\n')
             .map((s) => s.trim())

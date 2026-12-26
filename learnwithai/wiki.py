@@ -84,7 +84,15 @@ def snapshot(path):
         raise Failure("The canonical note is not UTF-8 Markdown.") from exc
 
 
-def proposed_note(topic, kind, title, related):
+def proposed_note(topic, kind, title, related, artifact_text=None):
+    related_text = "\n".join(
+        "- [[" + x + "]]" for x in related if re.fullmatch(r"[\w./ -]+", x)
+    )
+    if artifact_text is not None:
+        body = exports.close_trailing_code_fence(artifact_text)
+        if related_text:
+            body += "\n\n## Related\n\n" + related_text
+        return f"# {title}\n\nTags: #{kind} #ml-ai\nStatus: draft\n\n{body}\n"
     refs = exports.sources_for(topic)
     bibliography = "\n".join(
         "- "
@@ -95,9 +103,6 @@ def proposed_note(topic, kind, title, related):
             else ""
         )
         for ref in refs
-    )
-    related_text = "\n".join(
-        "- [[" + x + "]]" for x in related if re.fullmatch(r"[\w./ -]+", x)
     )
     if kind == "map":
         entries = [
@@ -124,12 +129,12 @@ def proposed_note(topic, kind, title, related):
     )
 
 
-def create(topic, kind, title, related):
+def create(topic, kind, title, related, *, artifact_text=None):
     title = exports.safe_name(title)
     target = f"{FOLDERS[kind]}/{title}.md"
     path = vault_path(target)
     original, version = snapshot(path)
-    text = proposed_note(topic, kind, title, related)
+    text = proposed_note(topic, kind, title, related, artifact_text)
     # A draft for an existing page starts with its original content and an addition.
     if original:
         _, _, addition = text.partition("\n")
