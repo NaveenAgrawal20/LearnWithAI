@@ -919,6 +919,13 @@ $('settings').onclick = () => {
   }
   let controls
   let history
+  const historyKey = provider === 'llama' ? 'llamaHistory' : 'olderHistory'
+  function historyField(title, value) {
+    history = field(title, value, 0, 'number')
+    history.min = 0
+    history.max = LATEST_HISTORY
+    history.step = 100
+  }
   if (['codex', 'claude'].includes(provider)) {
     const label = node('label', 'Reasoning effort'),
       effort = node('select')
@@ -928,6 +935,10 @@ $('settings').onclick = () => {
     label.append(effort)
     body.append(label)
     controls = () => (effort.value ? { effort: effort.value } : {})
+    historyField(
+      'Older answers sent with a question (characters each, 0 for none). The latest goes in full.',
+      olderHistory(),
+    )
   } else {
     const temp = field('Temperature (0–2)', s.temperature ?? 0.4, 0, 'number')
     temp.step = 0.1
@@ -936,15 +947,10 @@ $('settings').onclick = () => {
       temperature: Number(temp.value),
       max_tokens: Number(max.value),
     })
-    history = field(
+    historyField(
       'Past answers sent with a question (characters each, 0 for none)',
       localHistory(),
-      0,
-      'number',
     )
-    history.min = 0
-    history.max = 12000
-    history.step = 100
   }
   body.append(
     button(
@@ -955,7 +961,9 @@ $('settings').onclick = () => {
         if (model) settings.model = model
         if (history && !history.reportValidity()) return
         options = await api('settings/validate', { provider, settings })
-        if (history) localStorage.llamaHistory = history.value || 300
+        // An emptied box means the default, not zero.
+        if (history.value === '') delete localStorage[historyKey]
+        else localStorage[historyKey] = history.value
         save()
         hints()
         modal.close()
@@ -1082,13 +1090,18 @@ async function copy(text) {
 }
 // Long, formatted earlier answers lead a small local model to carry on writing
 // them instead of answering, so it gets a short plain-text opening of each, of a
-// length set under Model settings. Larger models get the answers nearly whole;
-// the cap only keeps three of them inside the 60,000-character brief.
-const LARGE_HISTORY = 12000
-function localHistory() {
-  const saved = Number(localStorage.llamaHistory ?? 300)
-  return Number.isInteger(saved) && saved >= 0 ? Math.min(saved, 12000) : 300
+// length set under Model settings. Larger models get the latest answer nearly
+// whole, since follow-ups are mostly about it, and less of the two before, to
+// spare the plan's allowance. The cap keeps the brief inside its 60,000 limit.
+const LATEST_HISTORY = 12000
+function savedLength(key, fallback) {
+  const saved = Number(localStorage[key] ?? fallback)
+  return Number.isInteger(saved) && saved >= 0
+    ? Math.min(saved, LATEST_HISTORY)
+    : fallback
 }
+const localHistory = () => savedLength('llamaHistory', 300)
+const olderHistory = () => savedLength('olderHistory', 1500)
 
 function clip(text, max) {
   if (text.length <= max) return text
@@ -1111,18 +1124,23 @@ function plain(text) {
 // An earlier try at the same question is left out, or the model treats it as
 // answered and repeats it.
 function makeContext(question, artifact = false, small = false) {
-  const limit = small ? localHistory() : LARGE_HISTORY
+  const limit = small ? localHistory() : LATEST_HISTORY
+  const older = small ? limit : olderHistory()
   const t = topic
   const asked = question.trim().toLowerCase()
   const history = t.history
     .filter((h) => h.question.trim().toLowerCase() !== asked)
     .slice(limit ? -3 : Infinity)
     // A list reads as notes; "Q: A:" lines invite a small model to add more.
-    .map((h) =>
-      small
-        ? '- ' + h.question + ': ' + clip(plain(h.answer), limit)
-        : 'Asked: ' + h.question + '\nAnswered: ' + clip(h.answer, limit),
-    )
+    .map((h, i, recent) => {
+      if (small) return '- ' + h.question + ': ' + clip(plain(h.answer), limit)
+      const length = i === recent.length - 1 ? limit : older
+      return (
+        'Asked: ' +
+        h.question +
+        (length ? '\nAnswered: ' + clip(h.answer, length) : '')
+      )
+    })
     .join(small ? '\n' : '\n\n')
   return [
     artifact
@@ -1400,7 +1418,9 @@ async function review(creation = null) {
   }
   $('legacy').hidden = !briefDraft.legacy
   const contextFor =
-    provider === 'llama' ? 'llama ' + localHistory() : 'large model'
+    provider === 'llama'
+      ? 'llama ' + localHistory()
+      : 'large ' + olderHistory()
   if (briefDraft.contextFor !== contextFor && !briefDraft.legacy)
     delete briefDraft.context
   briefDraft.contextFor = contextFor
