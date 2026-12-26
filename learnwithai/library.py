@@ -185,4 +185,28 @@ def search(book, question, top_k=3, passage_length=900):
                     },
                 )
             )
-        return [item for _, item in sorted(matches, key=lambda x: -x[0])[:top_k]]
+        best = [item for _, item in sorted(matches, key=lambda x: -x[0])[:top_k]]
+        for item in best:
+            item["text"] += carried_over(c, book, item["page"], item["text"])
+        return best
+
+
+def carried_over(c, book, page, text):
+    """The rest of a sentence that the page break cut off, from the next page."""
+    end = text.rstrip()
+    if not end or end[-1] in ".!?:":
+        return ""
+    here = c.execute(
+        "SELECT content FROM passages WHERE book=? AND page=?", (book, page)
+    ).fetchone()
+    if not here or not here["content"].rstrip().endswith(end[-80:]):
+        return ""
+    after = c.execute(
+        "SELECT content FROM passages WHERE book=? AND page=?", (book, page + 1)
+    ).fetchone()
+    if not after:
+        return ""
+    head = after["content"][:500]
+    stop = head.rfind(". ")
+    head = head[: stop + 1] if stop > 0 else head
+    return "\n(continues on PDF p. " + str(page + 1) + ")\n" + head

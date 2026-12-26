@@ -228,6 +228,11 @@ def state():
     }
 
 
+@app.get("/api/llama/context")
+def llama_context():
+    return {"n_ctx": llama.context(local().port)}
+
+
 @app.get("/api/check")
 def check():
     status = {}
@@ -398,6 +403,8 @@ def artifact(key: int, item: Artifact):
 
 class Query(BaseModel):
     question: str = Field(min_length=1, max_length=6000)
+    # Words to search with, when a follow-up question is too thin on its own.
+    search_question: str = Field("", max_length=12000)
     book: int | None = None
     additional_books: list[int] = Field(default_factory=list, max_length=30)
     mode: Literal["pages", "keyword", "semantic", "hybrid", "reranked"] = "pages"
@@ -411,7 +418,7 @@ def search(data: Query):
     if data.mode != "pages":
         return retrieval.search(
             [data.book, *data.additional_books] if data.book else [],
-            data.question,
+            data.search_question or data.question,
             data.top_k,
             data.passage_length,
             data.mode,
@@ -422,7 +429,12 @@ def search(data: Query):
             "Choose chunk keyword, semantic or hybrid search for multiple books."
         )
     return (
-        lib.search(data.book, data.question, data.top_k, data.passage_length)
+        lib.search(
+            data.book,
+            data.search_question or data.question,
+            data.top_k,
+            data.passage_length,
+        )
         if data.book
         else []
     )

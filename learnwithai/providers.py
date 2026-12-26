@@ -394,6 +394,16 @@ class Llama:
             self.stop()
             raise
 
+    def context(self, port):
+        """Tokens the loaded model can hold, or None if the server will not say."""
+        try:
+            with httpx.Client(timeout=2, trust_env=False) as client:
+                r = client.get(f"http://127.0.0.1:{port}/props")
+                r.raise_for_status()
+                return int(r.json()["default_generation_settings"]["n_ctx"])
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            return None
+
     def inspect(self, port):
         with httpx.Client(timeout=2, trust_env=False) as client:
             r = client.get(f"http://127.0.0.1:{port}/v1/models")
