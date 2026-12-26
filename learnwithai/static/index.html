@@ -31,6 +31,7 @@
           <div class="menu-body" aria-label="More">
             <button id="notes">Topic notes</button>
             <button id="workspace">Study exports</button>
+            <button id="delete-topic" class="danger">Delete topic</button>
             <div class="setting" role="group" aria-label="Text size">
               <span>Text size</span>
               <button id="text-smaller" type="button" aria-label="Smaller text">A−</button>
@@ -102,6 +103,13 @@
         <button id="ask-close" class="icon" type="button" aria-label="Minimise question box" title="Minimise (Esc)">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </button>
+        <div id="editing" hidden>
+          <span
+            >Editing a question. Its old answer is replaced when the new one
+            arrives.</span
+          >
+          <button id="cancel-edit" type="button">Cancel edit</button>
+        </div>
         <label class="visually-hidden" for="question">Question</label>
         <textarea
           id="question"

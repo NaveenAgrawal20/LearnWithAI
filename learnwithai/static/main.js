@@ -370,6 +370,7 @@ async function load(id = topic?.id || Number(localStorage.lastTopic)) {
     entry.disabled = unavailable
   }
   $('notes').hidden = !topic
+  $('delete-topic').hidden = !topic
   $('workspace').hidden = !topic
   $('ask-open').hidden = !topic
   $('compose').hidden = !topic
@@ -401,6 +402,7 @@ async function load(id = topic?.id || Number(localStorage.lastTopic)) {
     options = providerMenu.value === draft.provider ? draft.options || {} : {}
     hints()
   }
+  showEditing()
   render()
   // An empty topic starts with the box open; otherwise reading comes first.
   setAskOpen(Boolean(topic) && !topic.history.length, false)
@@ -507,6 +509,7 @@ function render() {
   }
   for (const turn of topic?.history || []) {
     const article = node('article')
+    article.dataset.turn = turn.id
     article.append(
       questionLine(turn.question),
       node('b', names[turn.provider]),
@@ -536,6 +539,8 @@ function render() {
         field('Reviewed brief', turn.brief, 12).readOnly = true
       }),
       button('Save answer', () => artifact(turn.answer, turn.id, 'Answer.md')),
+      button('Edit question', () => startEdit(turn)),
+      button('Delete', () => deleteTurn(turn), 'danger'),
     )
     article.append(tools)
     chat.append(article)
@@ -544,6 +549,83 @@ function render() {
   chat.scrollTop = chat.scrollHeight
   side(tab)
 }
+function showEditing() {
+  const editing = Boolean(
+    topic?.history.some((turn) => turn.id === draft.editing),
+  )
+  if (!editing) delete draft.editing
+  $('editing').hidden = !editing
+}
+function startEdit(turn) {
+  draft.editing = turn.id
+  $('question').value = turn.question
+  changed()
+  showEditing()
+  setAskOpen(true)
+}
+$('cancel-edit').onclick = () => {
+  delete draft.editing
+  $('question').value = ''
+  changed()
+  showEditing()
+  $('question').focus()
+}
+
+// Deleting cannot be undone, so each one says what goes and asks first.
+function confirmDelete(title, warning, action) {
+  openBox(title)
+  body.append(
+    node('p', warning),
+    button(
+      title,
+      async () => {
+        await action()
+        modal.close()
+      },
+      'primary',
+    ),
+    button('Keep it', () => modal.close()),
+  )
+}
+function deleteTurn(turn) {
+  confirmDelete(
+    'Delete message',
+    'This removes the question "' +
+      turn.question.slice(0, 120) +
+      '" and its answer. Files you saved from it stay. This cannot be undone.',
+    async () => {
+      await api('turns/' + turn.id, {}, 'DELETE')
+      const place = chat.scrollTop
+      await load(topic.id)
+      chat.scrollTop = place
+    },
+  )
+}
+$('delete-topic').onclick = () => {
+  if (working)
+    return notify('Wait for the current job to finish, or stop it, first.')
+  const { id, title, history, artifacts } = topic
+  const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
+  confirmDelete(
+    'Delete topic',
+    'This removes "' +
+      title +
+      '" with ' +
+      count(history.length, 'message') +
+      ', ' +
+      count(artifacts.length, 'saved file') +
+      ', its web sources and its notes. Notes already written to your Second Brain folder stay. This cannot be undone.',
+    async () => {
+      await api('topics/' + id, {}, 'DELETE')
+      localStorage.removeItem('draft' + id)
+      localStorage.removeItem('lastTopic')
+      topic = null
+      draft = {}
+      await load()
+    },
+  )
+}
+
 function side(selected) {
   tab = selected
   panel.replaceChildren()
@@ -1123,12 +1205,19 @@ function plain(text) {
 // The question is not part of this text: it is added after the sources, last.
 // An earlier try at the same question is left out, or the model treats it as
 // answered and repeats it.
+// While a question is being edited, only what came before it is history.
+function earlierTurns() {
+  return draft.editing
+    ? topic.history.filter((h) => h.id < draft.editing)
+    : topic.history
+}
+
 function makeContext(question, artifact = false, small = false) {
   const limit = small ? localHistory() : LATEST_HISTORY
   const older = small ? limit : olderHistory()
   const t = topic
   const asked = question.trim().toLowerCase()
-  const history = t.history
+  const history = (artifact ? t.history : earlierTurns())
     .filter((h) => h.question.trim().toLowerCase() !== asked)
     .slice(limit ? -3 : Infinity)
     // A list reads as notes; "Q: A:" lines invite a small model to add more.
@@ -1322,7 +1411,7 @@ async function review(creation = null) {
   }
   // A follow-up such as "confirm this" finds nothing useful on its own, so the
   // previous question joins the search. It is not added to the question asked.
-  const previous = topic.history.at(-1)?.question
+  const previous = earlierTurns().at(-1)?.question
   const followUp =
     question.split(/\s+/).length < 6 ||
     /^(yeah|yes|no|but|and|so|ok|okay|also|then|confirm|what about)\b/i.test(
@@ -1701,6 +1790,7 @@ async function review(creation = null) {
       ),
       ...limits,
       ...related,
+      replaces: creation ? undefined : draft.editing,
       brief: outgoing(),
       response: manual ? response.value : '',
       ...config,
@@ -1751,11 +1841,22 @@ async function review(creation = null) {
         saved.question = ''
         localStorage.setItem(draftKey, JSON.stringify(saved))
       }
+      // The edit is done, even if the draft changed while the answer arrived.
+      if (data.replaces) {
+        const saved = JSON.parse(localStorage.getItem(draftKey) || '{}')
+        delete saved.editing
+        localStorage.setItem(draftKey, JSON.stringify(saved))
+        if (topic.id === key) delete draft.editing
+      }
       if (topic.id === key) {
         // Leave any other dialog opened in the meantime alone.
         if (grid.isConnected && modal.open) modal.close()
         tab = creation ? 'artifacts' : 'sources'
         await load(key)
+        if (data.replaces)
+          chat
+            .querySelector('article[data-turn="' + data.replaces + '"]')
+            ?.scrollIntoView()
         const created = topic.artifacts.find((a) => a.id === result.artifact)
         if (created && !modal.open) openArtifact(created)
       } else {

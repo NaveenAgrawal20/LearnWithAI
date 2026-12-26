@@ -364,6 +364,28 @@ def update(key: int, data: Topic):
     return {}
 
 
+@app.delete("/api/topics/{key}")
+def delete_topic(key: int):
+    """Remove a topic and everything stored for it. Notes already written to
+    the Second Brain folder are files of their own and stay."""
+    topic(key)
+    with closing(lib.db()) as c, c:
+        for table in ("turns", "artifacts", "web_sources", "wiki_drafts"):
+            c.execute(f"DELETE FROM {table} WHERE topic=?", (key,))
+        c.execute("DELETE FROM topics WHERE id=?", (key,))
+    return {}
+
+
+@app.delete("/api/turns/{key}")
+def delete_turn(key: int):
+    with closing(lib.db()) as c, c:
+        # Saved files stay. Unlinked, because SQLite may give the id out again.
+        c.execute("UPDATE artifacts SET turn_id=NULL WHERE turn_id=?", (key,))
+        if not c.execute("DELETE FROM turns WHERE id=?", (key,)).rowcount:
+            raise Failure("That message is already gone.")
+    return {}
+
+
 @app.get("/api/topics/{key}")
 def topic(key: int):
     found = rows("SELECT * FROM topics WHERE id=?", key)
@@ -556,6 +578,8 @@ class Turn(Profile, Query):
     source_mode: Literal["books", "web", "both"] = "books"
     web_ids: list[int] = Field(default_factory=list, max_length=30)
     brief: str = Field(min_length=1, max_length=60000)
+    # An edited question takes the old message's place once it is answered.
+    replaces: int | None = None
     response: str = Field("", max_length=120000)
     pages: list[int] = Field(default_factory=list, max_length=20)
     spans: list[SourceSpan] = Field(default_factory=list, max_length=150)
@@ -643,20 +667,36 @@ def ask(key: int, data: Turn, request: Request):
         job.check()
         # Commit the answer and its artifact together so a retry cannot leave an orphan file.
         with closing(lib.db()) as c, c:
-            turn = c.execute(
-                """INSERT INTO turns(topic,question,brief,answer,provider,requested,confirmed,refs)
-                     VALUES(?,?,?,?,?,?,?,?)""",
-                (
-                    key,
-                    data.question,
-                    data.brief,
-                    answer,
-                    data.provider,
-                    json.dumps(options),
-                    json.dumps(confirmed),
-                    json.dumps(refs),
-                ),
-            ).lastrowid
+            if not c.execute("SELECT 1 FROM topics WHERE id=?", (key,)).fetchone():
+                raise Failure("This topic was deleted. Nothing was saved.")
+            values = (
+                data.question,
+                data.brief,
+                answer,
+                data.provider,
+                json.dumps(options),
+                json.dumps(confirmed),
+                json.dumps(refs),
+            )
+            turn = None
+            if data.replaces:
+                changed = c.execute(
+                    """UPDATE turns SET question=?,brief=?,answer=?,provider=?,requested=?,
+                         confirmed=?,refs=?,created=CURRENT_TIMESTAMP
+                         WHERE id=? AND topic=?""",
+                    (*values, data.replaces, key),
+                )
+                if changed.rowcount:
+                    turn = data.replaces
+                    c.execute(
+                        "UPDATE artifacts SET turn_id=NULL WHERE turn_id=?", (turn,)
+                    )
+            if turn is None:
+                turn = c.execute(
+                    """INSERT INTO turns(topic,question,brief,answer,provider,requested,
+                         confirmed,refs) VALUES(?,?,?,?,?,?,?,?)""",
+                    (key, *values),
+                ).lastrowid
             result = {"turn": turn}
             if artifact_file:
                 result["artifact"] = c.execute(

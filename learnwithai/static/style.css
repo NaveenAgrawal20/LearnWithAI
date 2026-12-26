@@ -1502,3 +1502,19 @@ html[data-theme='dark'] {
 #body button.list {
   margin-right: 0;
 }
+
+/* Editing and deleting */
+#editing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-right: 40px;
+  padding: 2px 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+button.danger,
+article .turn-tools button.danger {
+  color: var(--warn);
+}

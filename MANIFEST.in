@@ -1,5 +1,5 @@
 include README.md RELEASE.md RETRIEVAL.md CHUNKING_TUTORIAL.md
 include Start.ps1 Setup-Retrieval.ps1 requirements.txt
-include test_study.py test_workspace.py test_portability.py test_streaming.py test_brief.py
+include test_study.py test_workspace.py test_portability.py test_streaming.py test_brief.py test_delete.py
 include build.mjs render.js package.json package-lock.json
 include benchmark.py chunking_tutorial.py
